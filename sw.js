@@ -1,0 +1,32 @@
+const cacheName = "leaf-reader-v34";
+const assets = ["./", "index.html", "style.css", "start.js", "app.js", "epub.js", "pdf.js",
+  "manifest.webmanifest", "vendor/fflate.js", "icon-192.png", "icon-512.png"];
+
+self.addEventListener("install", event => {
+  event.waitUntil((async () => {
+    const cache = await caches.open(cacheName);
+    const manifest = await fetch("vendor/pdfjs/offline-assets.json", { cache: "reload" });
+    if (!manifest.ok) throw Error("PDF resources could not be cached.");
+    const files = [...assets, ...await manifest.json()];
+    for (let index = 0; index < files.length; index += 12) {
+      await cache.addAll(files.slice(index, index + 12).map(asset => new Request(asset, { cache: "reload" })));
+    }
+    await self.skipWaiting();
+  })());
+});
+self.addEventListener("activate", event => {
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(keys
+      .filter(key => key.startsWith("leaf-reader-") && key !== cacheName)
+      .map(key => caches.delete(key)));
+    await self.clients.claim();
+  })());
+});
+self.addEventListener("fetch", event => {
+  const { request } = event;
+  if (request.method !== "GET" || new URL(request.url).origin !== self.location.origin) return;
+  event.respondWith(caches.open(cacheName).then(async cache => {
+    return await cache.match(request.mode === "navigate" ? "./" : request) ?? fetch(request);
+  }));
+});

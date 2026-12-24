@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f5f0e5">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; img-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>διαβαζο</title>
+  <link rel="icon" href="icon-192.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="start.js"></script>
+</head>
+<body>
+  <main id="install-screen">
+    <h1 lang="el">διαβαζο</h1>
+    <button id="install" type="button" aria-controls="install-help" aria-expanded="false">Install app</button>
+    <p id="install-help" role="status" hidden>
+      In Chrome, open the ⋮ menu, choose <strong>Install and create shortcut</strong> or
+      <strong>Add to Home screen</strong>, then tap <strong>Install</strong>. If Chrome shows
+      <strong>Open in app</strong>, διαβαζο is already installed for this address.
+    </p>
+    <p id="install-success" role="status" hidden>Open διαβαζο from your home screen.</p>
+  </main>
+  <header id="app-header" hidden>
+    <span class="brand" lang="el">διαβαζο</span>
+    <button id="theme" class="theme-toggle" type="button" aria-label="Dark theme" aria-pressed="false">
+      <span class="theme-moon" aria-hidden="true">☾</span>
+      <span class="theme-sun" aria-hidden="true">☀</span>
+    </button>
+  </header>
+  <main id="app-main" hidden>
+    <section id="library" aria-label="Library">
+      <div class="library-toolbar">
+        <input id="book-search" type="search" aria-label="Search books by title" placeholder="Search books">
+        <label class="import">Open <input id="file" type="file" accept=".epub,.pdf,application/epub+zip,application/pdf"></label>
+      </div>
+      <p id="empty" role="status">Open an EPUB or PDF to start reading.</p>
+      <ul id="books"></ul>
+    </section>
+    <section id="reader" hidden>
+      <article id="chapter" tabindex="0" aria-label="Reading page">
+        <div id="chapter-flow"></div>
+        <div id="pdf-sheet" hidden></div>
+      </article>
+      <button id="reader-menu" type="button" aria-label="Reading controls" aria-haspopup="dialog" aria-expanded="false" aria-controls="reader-controls">
+        <span id="reading-progress" aria-hidden="true">
+          <span id="reading-chapter"></span>
+          <span>·</span>
+          <span id="reading-pages"></span>
+        </span>
+      </button>
+      <span id="reading-pages-label" role="status" aria-atomic="true"></span>
+      <dialog id="reader-controls" aria-label="Reading controls">
+        <div class="reader-panel">
+          <h1 id="book-title"></h1>
+          <h2 id="contents-title">Table of contents</h2>
+          <ol id="contents" aria-labelledby="contents-title"></ol>
+          <form id="pdf-navigation" hidden>
+            <label for="pdf-page">Go to page</label>
+            <input id="pdf-page" type="number" inputmode="numeric" min="1" step="1" required>
+            <button type="submit">Go</button>
+          </form>
+          <div class="controls">
+            <button id="shelf-button" type="button">Library</button>
+            <button id="smaller" type="button" aria-label="Decrease font size">A−</button>
+            <button id="larger" type="button" aria-label="Increase font size">A+</button>
+            <button id="reader-theme" class="theme-toggle" type="button" aria-label="Dark theme" aria-pressed="false">
+              <span class="theme-moon" aria-hidden="true">☾</span>
+              <span class="theme-sun" aria-hidden="true">☀</span>
+            </button>
+          </div>
+        </div>
+      </dialog>
+    </section>
+    <p id="status" role="status"></p>
+  </main>
+</body>
+</html>

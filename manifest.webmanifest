@@ -1,0 +1,14 @@
+{
+  "id": "./",
+  "name": "διαβαζο",
+  "short_name": "διαβαζο",
+  "start_url": "./?app=1",
+  "scope": "./",
+  "display": "fullscreen",
+  "theme_color": "#f5f0e5",
+  "background_color": "#f5f0e5",
+  "icons": [
+    {"src": "icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png"}
+  ]
+}
