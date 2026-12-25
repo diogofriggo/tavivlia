@@ -1,7 +1,7 @@
 {
   "id": "./",
-  "name": "βιβλια / vivlia",
-  "short_name": "βιβλια",
+  "name": "τα βιβλία / ta vivlia",
+  "short_name": "τα βιβλία",
   "start_url": "./?app=1",
   "scope": "./",
   "display": "fullscreen",

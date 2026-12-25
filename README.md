@@ -1,10 +1,10 @@
-# βιβλια / vivlia
+# τα βιβλία / ta vivlia
 
-βιβλια is a static progressive web app for DRM-free, reflowable EPUBs and PDFs. Imported books and covers live in IndexedDB. Reading position, font size, and theme are saved in local browser storage. There is no account or backend.
+τα βιβλία is a static progressive web app for DRM-free, reflowable EPUBs and PDFs. Imported books and covers live in IndexedDB. Reading position, font size, and theme are saved in local browser storage. There is no account or backend.
 
 ## Hosted app
 
-[Open βιβλια on GitHub Pages](https://diogofriggo.github.io/vivlia/).
+[Open τα βιβλία on GitHub Pages](https://diogofriggo.github.io/vivlia/).
 
 ## Run locally
 
@@ -18,7 +18,7 @@ Open `http://127.0.0.1:8765/` in a browser. For an Android phone connected throu
 
 ## Install on Android
 
-Serve this directory over HTTPS for ongoing use. Open its URL in Android Chrome, tap **Install app**, then confirm the Chrome prompt. If the prompt is unavailable, the button shows how to install from the Chrome menu. Launch βιβλια from the home screen to access the library and reader. Open the installed app online once and import a book before going offline.
+Serve this directory over HTTPS for ongoing use. Open its URL in Android Chrome, tap **Install app**, then confirm the Chrome prompt. If the prompt is unavailable, the button shows how to install from the Chrome menu. Launch τα βιβλία from the home screen to access the library and reader. Open the installed app online once and import a book before going offline.
 
 Chrome launches the installed app in full screen. Older installations may keep showing the system bars until Chrome updates their display mode.
 
