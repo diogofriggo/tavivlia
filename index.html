@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f5f0e5">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; img-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
-  <title>διαβαζο</title>
+  <title>βιβλια / vivlia</title>
   <link rel="icon" href="icon-192.png">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="stylesheet" href="style.css">
@@ -13,17 +13,17 @@
 </head>
 <body>
   <main id="install-screen">
-    <h1 lang="el">διαβαζο</h1>
+    <h1 lang="el">βιβλια</h1>
     <button id="install" type="button" aria-controls="install-help" aria-expanded="false">Install app</button>
     <p id="install-help" role="status" hidden>
       In Chrome, open the ⋮ menu, choose <strong>Install and create shortcut</strong> or
       <strong>Add to Home screen</strong>, then tap <strong>Install</strong>. If Chrome shows
-      <strong>Open in app</strong>, διαβαζο is already installed for this address.
+      <strong>Open in app</strong>, βιβλια is already installed for this address.
     </p>
-    <p id="install-success" role="status" hidden>Open διαβαζο from your home screen.</p>
+    <p id="install-success" role="status" hidden>Open βιβλια from your home screen.</p>
   </main>
   <header id="app-header" hidden>
-    <span class="brand" lang="el">διαβαζο</span>
+    <span class="brand" lang="el">βιβλια</span>
     <button id="theme" class="theme-toggle" type="button" aria-label="Dark theme" aria-pressed="false">
       <span class="theme-moon" aria-hidden="true">☾</span>
       <span class="theme-sun" aria-hidden="true">☀</span>
@@ -65,11 +65,13 @@
             <button id="shelf-button" type="button">Library</button>
             <button id="smaller" type="button" aria-label="Decrease font size">A−</button>
             <button id="larger" type="button" aria-label="Increase font size">A+</button>
+            <button id="rotation-lock" type="button" aria-label="Rotation lock" aria-pressed="false">↻</button>
             <button id="reader-theme" class="theme-toggle" type="button" aria-label="Dark theme" aria-pressed="false">
               <span class="theme-moon" aria-hidden="true">☾</span>
               <span class="theme-sun" aria-hidden="true">☀</span>
             </button>
           </div>
+          <p id="rotation-status" role="status" hidden>Rotation lock is unavailable in this window.</p>
         </div>
       </dialog>
     </section>

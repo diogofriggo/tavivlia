@@ -74,7 +74,7 @@ async function showLibrary() {
   records.sort((a, b) => {
     const first = openedAt(a);
     const second = openedAt(b);
-    if (first || second) return (first || Infinity) - (second || Infinity) || a.title.localeCompare(b.title);
+    if (first || second) return second - first || a.title.localeCompare(b.title);
     return addedAt(b) - addedAt(a) || a.title.localeCompare(b.title);
   });
   for (const record of records) {
@@ -381,6 +381,7 @@ get("file").onchange = event => {
     } catch (error) {
       await showLibrary();
       storage.removeItem("position:" + record.id);
+      storage.removeItem("opened:" + record.id);
       throw error;
     }
     status();
@@ -482,7 +483,7 @@ chapter.addEventListener("pointerup", event => {
   const down = (y - bounds.top) / bounds.height;
   if (Math.abs(dx) >= 42 && Math.abs(dx) > Math.abs(dy) * 1.4) {
     suppressClick = true;
-    turnPage(dx < 0 ? 1 : -1);
+    if (!current?.pdf || current.zoom === 1) turnPage(dx < 0 ? 1 : -1);
   } else if (down < .18 && dy >= 48 && dy > Math.abs(dx) * 1.4) {
     suppressClick = true;
     openReaderControls();
@@ -567,6 +568,25 @@ applyFont();
 const root = document.documentElement;
 root.dataset.theme = storage.getItem("theme") ||
   (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+const rotation = get("rotation-lock");
+const orientation = screen.orientation;
+rotation.disabled = typeof orientation?.lock !== "function";
+rotation.onclick = async () => {
+  const message = get("rotation-status");
+  message.hidden = true;
+  rotation.disabled = true;
+  try {
+    const locked = rotation.getAttribute("aria-pressed") === "true";
+    if (locked) orientation.unlock();
+    else await orientation.lock(orientation.type);
+    rotation.setAttribute("aria-pressed", String(!locked));
+  } catch {
+    message.hidden = false;
+  } finally {
+    rotation.disabled = false;
+  }
+};
+
 const themeButtons = [get("theme"), get("reader-theme")];
 function updateThemeButtons() {
   for (const button of themeButtons) {

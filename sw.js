@@ -1,4 +1,5 @@
-const cacheName = "leaf-reader-v34";
+const cachePrefix = `vivlia:${self.registration.scope}:`;
+const cacheName = cachePrefix + "v1";
 const assets = ["./", "index.html", "style.css", "start.js", "app.js", "epub.js", "pdf.js",
   "manifest.webmanifest", "vendor/fflate.js", "icon-192.png", "icon-512.png"];
 
@@ -18,7 +19,7 @@ self.addEventListener("activate", event => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
     await Promise.all(keys
-      .filter(key => key.startsWith("leaf-reader-") && key !== cacheName)
+      .filter(key => key.startsWith(cachePrefix) && key !== cacheName)
       .map(key => caches.delete(key)));
     await self.clients.claim();
   })());
