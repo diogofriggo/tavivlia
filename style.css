@@ -138,6 +138,7 @@ button:disabled { opacity: .5; cursor: default; }
   .book-remove:hover span { background: var(--ink); color: var(--surface); }
 }
 #empty, #status { color: var(--muted); }
+#built { margin: 2rem 0 0; color: var(--muted); font-size: .75rem; text-align: center; font-variant-numeric: tabular-nums; }
 body:has(#reader:not([hidden])) > header { visibility: hidden; }
 #reader {
   --reading-footer-height: 36px;
@@ -168,6 +169,23 @@ body:has(#reader:not([hidden])) > header { visibility: hidden; }
 #reader[data-pdf-zoomed] #chapter:active { cursor: grabbing; }
 #pdf-sheet { width: max-content; min-width: 100%; min-height: 100%; display: grid; place-items: center; }
 #pdf-sheet canvas { display: block; }
+#reader[data-format="pdf"][data-pdf-vertical] #chapter {
+  touch-action: pan-x pan-y;
+}
+#reader[data-format="pdf"][data-pdf-vertical] #pdf-sheet {
+  display: block;
+  place-items: start;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+#reader[data-format="pdf"][data-pdf-vertical] .pdf-page {
+  display: grid;
+  place-items: start start;
+}
+#reader[data-format="pdf"][data-pdf-vertical] .pdf-page canvas {
+  display: block;
+}
 #pdf-navigation { display: flex; align-items: center; gap: .5rem; }
 #pdf-page {
   width: 5rem;
@@ -271,6 +289,7 @@ body:has(#reader:not([hidden])) > header { visibility: hidden; }
 .controls {
   display: flex;
   flex: none;
+  flex-wrap: wrap;
   align-items: center;
   gap: .45rem;
   margin-top: .5rem;
@@ -318,4 +337,8 @@ body:has(#reader:not([hidden])) #status:not(:empty) {
 
 #rotation-lock { min-width: 44px; padding-inline: .5rem; }
 #rotation-lock[aria-pressed="true"] { background: var(--accent); color: var(--paper); }
+#pdf-auto-zoom[aria-pressed="true"], #pdf-vertical[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--paper);
+}
 #rotation-status { margin: .5rem 0 0; font-size: .85rem; }

@@ -37,6 +37,7 @@
       </div>
       <p id="empty" role="status">Open an EPUB or PDF to start reading.</p>
       <ul id="books"></ul>
+      <p id="built"></p>
     </section>
     <section id="reader" hidden>
       <article id="chapter" tabindex="0" aria-label="Reading page">
@@ -65,6 +66,8 @@
             <button id="shelf-button" type="button">Library</button>
             <button id="smaller" type="button" aria-label="Decrease font size">A−</button>
             <button id="larger" type="button" aria-label="Increase font size">A+</button>
+            <button id="pdf-auto-zoom" type="button" aria-pressed="false">Auto zoom</button>
+            <button id="pdf-vertical" type="button" aria-pressed="false">Vertical scroll</button>
             <button id="rotation-lock" type="button" aria-label="Rotation lock" aria-pressed="false">↻</button>
             <button id="reader-theme" class="theme-toggle" type="button" aria-label="Dark theme" aria-pressed="false">
               <span class="theme-moon" aria-hidden="true">☾</span>

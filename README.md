@@ -16,6 +16,10 @@ python3 -m http.server 8765 --bind 127.0.0.1
 
 Open `http://127.0.0.1:8765/` in a browser. For an Android phone connected through ADB, run `adb reverse tcp:8765 tcp:8765` and open the same URL in Chrome on the phone.
 
+## Publish
+
+Run `./publish.sh "What changed"`. It stamps the current time into `build.js` and the cache name in `sw.js`, then pushes this directory to GitHub Pages. The library shows that time at the bottom, so you can tell which version is running. An installed app downloads a new version in the background when opened online and shows it the next time it is opened.
+
 ## Install on Android
 
 Serve this directory over HTTPS for ongoing use. Open its URL in Android Chrome, tap **Install app**, then confirm the Chrome prompt. If the prompt is unavailable, the button shows how to install from the Chrome menu. Launch τα βιβλία from the home screen to access the library and reader. Open the installed app online once and import a book before going offline.
@@ -26,7 +30,7 @@ The library is tied to the browser profile and site address. Keep the original E
 
 ## Turn pages
 
-Swipe left or tap the right edge to advance. Swipe right or tap the left edge to go back. On a keyboard, use the left and right arrow keys while the reading page is focused. Tap the chapter and page counter, swipe down from near the top of the reading page, or press Enter while the page is focused to open the reading controls. Tap a chapter in the table of contents to jump to it, or tap the counter again or outside the panel to dismiss it.
+Swipe left or tap the right edge to advance. Swipe right or tap the left edge to go back. On a keyboard, use the left and right arrow keys while the reading page is focused. Tap the chapter and page counter, swipe down from near the top of the reading page, or press Enter while the page is focused to open the reading controls. Tap a chapter in the table of contents to jump to it, or tap the counter again or outside the panel to dismiss it. In a PDF, double-tap the center of the page to undo zoom.
 
 ## EPUB support
 
@@ -36,6 +40,6 @@ The ZIP reader is fflate 0.8.2, vendored with its license in `vendor/`.
 
 ## PDF support
 
-PDFs retain their original page layout. Use the reading controls to zoom or jump to a page. Each document remembers its page and zoom separately. Files up to 100 MB can be opened locally, including offline after the app has cached its resources.
+PDFs retain their original page layout. Use the reading controls to zoom or jump to a page. Each document remembers its page and zoom separately. Turn on **Auto zoom** in the reading controls to fit the text of each PDF, without its margins, to the screen width, or **Vertical scroll** to read the whole document as one continuously scrolling column instead of turning one page at a time. Both are off by default. Files up to 100 MB can be opened locally, including offline after the app has cached its resources.
 
 PDF rendering uses PDF.js 6.5.438, vendored with its licenses in `vendor/pdfjs/`.
