@@ -1,5 +1,5 @@
 const cachePrefix = `vivlia:${self.registration.scope}:`;
-const cacheName = cachePrefix + "v1";
+const cacheName = cachePrefix + "v2";
 const assets = ["./", "index.html", "style.css", "start.js", "app.js", "epub.js", "pdf.js",
   "manifest.webmanifest", "vendor/fflate.js", "icon-192.png", "icon-512.png"];
 

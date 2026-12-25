@@ -162,7 +162,8 @@ body:has(#reader:not([hidden])) > header { visibility: hidden; }
   min-width: 0;
   scrollbar-width: none;
 }
-#reader[data-pdf-zoomed] #chapter { touch-action: pan-x pan-y pinch-zoom; }
+#reader[data-pdf-zoomed] #chapter { cursor: grab; }
+#reader[data-pdf-zoomed] #chapter:active { cursor: grabbing; }
 #pdf-sheet { width: max-content; min-width: 100%; min-height: 100%; display: grid; place-items: center; }
 #pdf-sheet canvas { display: block; }
 #pdf-navigation { display: flex; align-items: center; gap: .5rem; }

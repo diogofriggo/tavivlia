@@ -471,11 +471,23 @@ chapter.addEventListener("pointerdown", event => {
     ? { id: event.pointerId, x: event.clientX, y: event.clientY, time: performance.now() }
     : null;
 });
+chapter.addEventListener("pointermove", event => {
+  if (contact?.id !== event.pointerId || !current?.pdf || current.zoom <= 1) return;
+  const dx = event.clientX - contact.x;
+  const dy = event.clientY - contact.y;
+  if (!contact.pan && Math.hypot(dx, dy) >= 8) {
+    contact.pan = { left: chapter.scrollLeft, top: chapter.scrollTop };
+    chapter.setPointerCapture(event.pointerId);
+    suppressClick = true;
+  }
+  if (contact.pan) chapter.scrollTo(contact.pan.left - dx, contact.pan.top - dy);
+});
 chapter.addEventListener("pointercancel", () => { contact = null; });
 chapter.addEventListener("pointerup", event => {
   if (contact?.id !== event.pointerId) return;
-  const { x, y, time } = contact;
+  const { x, y, time, pan } = contact;
   contact = null;
+  if (pan) return;
   const dx = event.clientX - x;
   const dy = event.clientY - y;
   if (!getSelection().isCollapsed) return;
