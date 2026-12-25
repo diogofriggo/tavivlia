@@ -4,7 +4,7 @@
 
 ## Hosted app
 
-[Open τα βιβλία on GitHub Pages](https://diogofriggo.github.io/vivlia/).
+[Open τα βιβλία on GitHub Pages](https://diogofriggo.github.io/tavivlia/).
 
 ## Run locally
 
