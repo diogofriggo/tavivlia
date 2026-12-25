@@ -161,6 +161,8 @@ body:has(#reader:not([hidden])) > header { visibility: hidden; }
   overflow: auto;
   min-width: 0;
   scrollbar-width: none;
+  touch-action: none;
+  user-select: none;
 }
 #reader[data-pdf-zoomed] #chapter { cursor: grab; }
 #reader[data-pdf-zoomed] #chapter:active { cursor: grabbing; }

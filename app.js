@@ -463,15 +463,32 @@ function turnPage(direction) {
   });
 }
 
+const pdfTouches = new Map();
+let pinch;
+const touchDistance = () => {
+  const [a, b] = pdfTouches.values();
+  return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+};
 let contact;
 let suppressClick = false;
 chapter.addEventListener("pointerdown", event => {
+  if (current?.pdf && event.pointerType === "touch") {
+    pdfTouches.set(event.pointerId, event);
+    if (pdfTouches.size === 2) {
+      pinch = { start: touchDistance(), zoom: current.zoom };
+      contact = null;
+      suppressClick = true;
+    }
+    if (pinch) return;
+  }
   suppressClick = false;
   contact = event.isPrimary && event.button === 0 && !readerControls.open
     ? { id: event.pointerId, x: event.clientX, y: event.clientY, time: performance.now() }
     : null;
 });
 chapter.addEventListener("pointermove", event => {
+  if (pdfTouches.has(event.pointerId)) pdfTouches.set(event.pointerId, event);
+  if (pinch) return;
   if (contact?.id !== event.pointerId || !current?.pdf || current.zoom <= 1) return;
   const dx = event.clientX - contact.x;
   const dy = event.clientY - contact.y;
@@ -482,8 +499,26 @@ chapter.addEventListener("pointermove", event => {
   }
   if (contact.pan) chapter.scrollTo(contact.pan.left - dx, contact.pan.top - dy);
 });
-chapter.addEventListener("pointercancel", () => { contact = null; });
+chapter.addEventListener("pointercancel", event => {
+  pdfTouches.delete(event.pointerId);
+  pinch = null;
+  contact = null;
+});
+chapter.addEventListener("contextmenu", event => {
+  if (current?.pdf && current.zoom > 1) event.preventDefault();
+});
 chapter.addEventListener("pointerup", event => {
+  if (pdfTouches.has(event.pointerId)) {
+    const zoom = pinch && pdfTouches.size === 2 && pinch.start > 0
+      ? pinch.zoom * touchDistance() / pinch.start
+      : null;
+    pdfTouches.delete(event.pointerId);
+    if (pinch) {
+      if (pdfTouches.size === 0) pinch = null;
+      if (zoom) setPdfZoom(zoom);
+      return;
+    }
+  }
   if (contact?.id !== event.pointerId) return;
   const { x, y, time, pan } = contact;
   contact = null;
@@ -556,16 +591,18 @@ function applyFont() {
   larger.disabled = zoom ? zoom >= 3 : fontSize >= 32;
 }
 
+function setPdfZoom(zoom) {
+  return run(async () => {
+    current.zoom = Math.min(3, Math.max(1, zoom));
+    reader.toggleAttribute("data-pdf-zoomed", current.zoom > 1);
+    applyFont();
+    await showPdfPage(current.page);
+  });
+}
+
 function resize(amount) {
   if (!current || busy) return;
-  if (current.pdf) {
-    return run(async () => {
-      current.zoom = Math.min(3, Math.max(1, current.zoom + amount * .25));
-      reader.toggleAttribute("data-pdf-zoomed", current.zoom > 1);
-      applyFont();
-      await showPdfPage(current.page);
-    });
-  }
+  if (current.pdf) return setPdfZoom(current.zoom + amount * .25);
   const location = position();
   fontSize = Math.min(32, Math.max(14, fontSize + amount));
   storage.setItem("fontSize", fontSize);
