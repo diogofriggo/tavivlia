@@ -30,6 +30,7 @@ let chapterUrls = [];
 let fontSize = Number(storage.getItem("fontSize")) || 19;
 let pdfVertical = storage.getItem("pdfVertical") === "1";
 let busy = false;
+let resizedWhileBusy = false;
 
 function status(message = "") {
   get("status").textContent = message;
@@ -212,18 +213,18 @@ function savePosition(finished = false) {
   const { index, page, last, epub, pdf, zoom } = current;
   if (pdf) {
     trackPdfCentre();
-    const { centre } = current;
+    const views = { ...current.views, [current.orientation]: { zoom, centre: current.centre } };
     if (current.vertical && current._layout && current._wraps) {
       const anchor = pdfScrollAnchor();
       const complete = anchor.page === pdf.pages - 1 &&
         chapter.scrollTop + chapter.clientHeight >= chapter.scrollHeight - 8;
       const percent = complete ? 100 :
         Math.min(99, Math.round(100 * chapter.scrollTop / Math.max(1, current._layout.total)));
-      current.location = { page: anchor.page, zoom, centre, percent, vertical: true, fraction: anchor.fraction };
+      current.location = { page: anchor.page, views, percent, vertical: true, fraction: anchor.fraction };
     } else {
       const complete = page === pdf.pages - 1 && (page > 0 || finished || current.location?.percent === 100);
       const percent = complete ? 100 : Math.floor(100 * page / pdf.pages);
-      current.location = { page, zoom, centre, percent };
+      current.location = { page, views, percent };
     }
     storage.setItem("position:" + current.id, JSON.stringify(current.location));
     return;
@@ -264,9 +265,27 @@ function pdfPageElement(y) {
   return current._wraps?.find(wrap => wrap.getBoundingClientRect().bottom > y);
 }
 
+const landscape = matchMedia("(orientation: landscape)");
+const pdfOrientation = () => landscape.matches ? "landscape" : "portrait";
+
+// Each document keeps one zoom and sideways position per orientation.
+function pdfView(views, orientation) {
+  const { zoom, centre } = views?.[orientation] || {};
+  return { zoom: Math.min(3, Math.max(1, zoom || 1)), centre: centre ?? .5 };
+}
+
+function followPdfOrientation() {
+  const orientation = pdfOrientation();
+  if (orientation === current.orientation) return;
+  current.views = { ...current.views, [current.orientation]: { zoom: current.zoom, centre: current.centre } };
+  Object.assign(current, { orientation }, pdfView(current.views, orientation));
+  applyFont();
+}
+
 // `centre` is the point across the page, from 0 to 1, in the middle of the screen. It is
 // kept when turning pages and saved with the zoom.
 function trackPdfCentre() {
+  if (pdfOrientation() !== current.orientation) return; // Rotated, but not laid out again yet.
   const page = pdfPageElement()?.getBoundingClientRect();
   if (!page?.width) return;
   const view = chapter.getBoundingClientRect();
@@ -308,6 +327,7 @@ async function showPdfBookPage(index, focus) {
   const viewport = pdfViewport();
   const size = await current.pdf.pageSize(page);
   const base = Math.min(viewport.width / size.width, viewport.height / size.height);
+  current._viewport = viewport;
   const canvas = await current.pdf.renderAt(page, base * current.zoom);
   pdfSheet.replaceChildren(canvas);
   chapter.scrollTop = 0;
@@ -513,11 +533,14 @@ async function readBook(file) {
 async function openBook(record, book) {
   const location = decodePosition(storage.getItem("position:" + record.id));
   const pdf = book.format === "pdf";
+  // Positions saved before views existed have a single zoom, used for both orientations.
+  const views = location?.views || { portrait: location, landscape: location };
+  const orientation = pdfOrientation();
   const index = !pdf && location?.section >= 0 && location.section < book.chapters.length ? location.section : 0;
   current = pdf
-    ? { id: record.id, pdf: book, zoom: Math.min(3, Math.max(1, location?.zoom || 1)), location,
+    ? { id: record.id, pdf: book, views, orientation, ...pdfView(views, orientation), location,
         page: location?.page || 0, vertical: pdfVertical,
-        centre: location?.centre ?? .5, _layout: null, _wraps: null, _canvases: [], _pending: new Map() }
+        _layout: null, _wraps: null, _canvases: [], _pending: new Map() }
     : { id: record.id, epub: book, index, location };
   reader.dataset.format = pdf ? "pdf" : "epub";
   reader.toggleAttribute("data-pdf-zoomed", false);
@@ -578,6 +601,10 @@ async function run(operation) {
     status(error?.message || "The reader could not complete that action.");
   } finally {
     busy = false;
+    if (resizedWhileBusy) {
+      resizedWhileBusy = false;
+      if (current?.pdf) relayoutPdf();
+    }
   }
 }
 
@@ -833,21 +860,37 @@ flow.addEventListener("focusin", event => {
     savePosition();
   }
 });
-new ResizeObserver(() => {
-  if (!current || busy) return;
-  if (current.pdf) {
-    if (current.vertical) {
-      const viewport = pdfViewport();
-      if (current._layout && Math.abs(viewport.width - current._layout.viewport.width) < 1) {
-        renderPdfWindow();
-        return;
-      }
-      const anchor = current._layout ? pdfScrollAnchor() : null;
-      invalidatePdfLayout();
-      run(() => showPdfVertical(anchor));
-    } else {
-      run(() => showPdfBookPage(current.page));
+function relayoutPdf() {
+  const viewport = pdfViewport();
+  const rotated = pdfOrientation() !== current.orientation;
+  if (current.vertical) {
+    if (!rotated && current._layout && Math.abs(viewport.width - current._layout.viewport.width) < 1) {
+      renderPdfWindow();
+      return;
     }
+    const anchor = current._layout ? pdfScrollAnchor() : null;
+    run(() => {
+      followPdfOrientation();
+      invalidatePdfLayout();
+      return showPdfVertical(anchor);
+    });
+    return;
+  }
+  const last = current._viewport;
+  if (!rotated && last?.width === viewport.width && last.height === viewport.height) return;
+  run(() => {
+    followPdfOrientation();
+    return showPdfBookPage(current.page);
+  });
+}
+new ResizeObserver(() => {
+  if (!current) return;
+  if (busy) {
+    resizedWhileBusy = true;
+    return;
+  }
+  if (current.pdf) {
+    relayoutPdf();
     return;
   }
   restorePosition(current.location);
@@ -858,7 +901,7 @@ let pdfScrollTick = 0;
 let pdfScrollSave = 0;
 chapter.addEventListener("scroll", () => {
   if (!current?.pdf) return;
-  trackPdfCentre();
+  if (!busy) trackPdfCentre(); // While redrawing, the old page would overwrite a restored position.
   if (current.vertical) {
     cancelAnimationFrame(pdfScrollTick);
     pdfScrollTick = requestAnimationFrame(() => {
