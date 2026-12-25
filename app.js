@@ -16,7 +16,6 @@ const readerMenu = get("reader-menu");
 const readingChapter = get("reading-chapter");
 const readingPages = get("reading-pages");
 const readingStatus = get("reading-pages-label");
-const pdfAutoZoomButton = get("pdf-auto-zoom");
 const pdfVerticalButton = get("pdf-vertical");
 const storage = localStorage;
 const database = new Promise((resolve, reject) => {
@@ -29,7 +28,6 @@ let current;
 let coverUrls = [];
 let chapterUrls = [];
 let fontSize = Number(storage.getItem("fontSize")) || 19;
-let pdfAutoZoom = storage.getItem("pdfAutoZoom") === "1";
 let pdfVertical = storage.getItem("pdfVertical") === "1";
 let busy = false;
 
@@ -213,17 +211,19 @@ function savePosition(finished = false) {
   if (!current) return;
   const { index, page, last, epub, pdf, zoom } = current;
   if (pdf) {
+    trackPdfCentre();
+    const { centre } = current;
     if (current.vertical && current._layout && current._wraps) {
       const anchor = pdfScrollAnchor();
       const complete = anchor.page === pdf.pages - 1 &&
         chapter.scrollTop + chapter.clientHeight >= chapter.scrollHeight - 8;
       const percent = complete ? 100 :
         Math.min(99, Math.round(100 * chapter.scrollTop / Math.max(1, current._layout.total)));
-      current.location = { page: anchor.page, zoom, percent, vertical: true, fraction: anchor.fraction };
+      current.location = { page: anchor.page, zoom, centre, percent, vertical: true, fraction: anchor.fraction };
     } else {
       const complete = page === pdf.pages - 1 && (page > 0 || finished || current.location?.percent === 100);
       const percent = complete ? 100 : Math.floor(100 * page / pdf.pages);
-      current.location = { page, zoom, percent };
+      current.location = { page, zoom, centre, percent };
     }
     storage.setItem("position:" + current.id, JSON.stringify(current.location));
     return;
@@ -258,23 +258,41 @@ function pdfViewport() {
   return { width: Math.max(1, width), height: Math.max(1, height) };
 }
 
-async function ensureAutoLayout() {
-  if (!current?.pdf || !current.autoZoom) return null;
-  if (current.autoLayout === undefined) {
-    current.autoLayout = await current.pdf.textLayout().catch(() => null);
-  }
-  return current.autoLayout;
+function pdfPageElement(y) {
+  if (!current.vertical) return pdfSheet.firstElementChild;
+  if (y === undefined) return current._layout && current._wraps?.[pdfPageAtScroll()];
+  return current._wraps?.find(wrap => wrap.getBoundingClientRect().bottom > y);
 }
 
-// Fits the text, not the page, to the screen width. On wide screens the text stops
-// growing at a comfortable size. `left` is how far to scroll to centre the text.
-function autoFit(layout, index, size, viewport, base) {
-  if (Math.abs(size.width - layout.width) >= layout.width * .05) return { scale: base, left: 0 };
-  const side = layout.sides[index % 2];
-  const textWidth = Math.max(...layout.sides.map(({ left, right }) => right - left));
-  const scale = Math.max(base, Math.min((viewport.width - 8) / textWidth, layout.readable));
-  const left = (side.left + side.right) / 2 * scale - viewport.width / 2;
-  return { scale, left: Math.max(0, Math.min(left, size.width * scale - viewport.width)) };
+// `centre` is the point across the page, from 0 to 1, in the middle of the screen. It is
+// kept when turning pages and saved with the zoom.
+function trackPdfCentre() {
+  const page = pdfPageElement()?.getBoundingClientRect();
+  if (!page?.width) return;
+  const view = chapter.getBoundingClientRect();
+  current.centre = Math.min(1, Math.max(0, (view.left + view.width / 2 - page.left) / page.width));
+}
+
+function applyPdfCentre() {
+  const page = pdfPageElement()?.getBoundingClientRect();
+  if (!page) return;
+  const view = chapter.getBoundingClientRect();
+  chapter.scrollLeft += page.left + current.centre * page.width - (view.left + view.width / 2);
+}
+
+// Remembers what is under a point on the screen, to put it back there after zooming.
+function pdfFocus(x, y) {
+  const element = pdfPageElement(y);
+  if (!element) return null;
+  const page = element.getBoundingClientRect();
+  return { index: current._wraps?.indexOf(element), x, y,
+    across: (x - page.left) / page.width, down: (y - page.top) / page.height };
+}
+
+function applyPdfFocus({ index, x, y, across, down }) {
+  const page = (current.vertical ? current._wraps[index] : pdfSheet.firstElementChild).getBoundingClientRect();
+  chapter.scrollLeft += page.left + across * page.width - x;
+  chapter.scrollTop += page.top + down * page.height - y;
 }
 
 function invalidatePdfLayout() {
@@ -285,28 +303,25 @@ function invalidatePdfLayout() {
   current._pending = new Map();
 }
 
-async function showPdfBookPage(index) {
+async function showPdfBookPage(index, focus) {
   const page = Math.max(0, Math.min(index, current.pdf.pages - 1));
   const viewport = pdfViewport();
   const size = await current.pdf.pageSize(page);
   const base = Math.min(viewport.width / size.width, viewport.height / size.height);
-  const autoLayout = await ensureAutoLayout();
-  const fit = autoLayout && autoFit(autoLayout, page, size, viewport, base);
-  const zoom = fit ? fit.scale / base : current.zoom;
-  current.effectiveZoom = zoom;
-  const canvas = await current.pdf.renderAt(page, base * zoom);
+  const canvas = await current.pdf.renderAt(page, base * current.zoom);
   pdfSheet.replaceChildren(canvas);
-  chapter.scrollTo(fit?.left || 0, 0);
+  chapter.scrollTop = 0;
+  applyPdfCentre();
+  if (focus) applyPdfFocus(focus);
   current.page = page;
   pdfPage.value = String(page + 1);
-  reader.toggleAttribute("data-pdf-zoomed", zoom > 1);
+  reader.toggleAttribute("data-pdf-zoomed", current.zoom > 1);
   updatePageCounter(page, current.pdf.pages - 1);
   savePosition();
 }
 
 async function ensurePdfLayout() {
   if (current._layout) return current._layout;
-  const autoLayout = await ensureAutoLayout();
   const viewport = pdfViewport();
   const sizes = [];
   for (let index = 0; index < current.pdf.pages; index++) {
@@ -314,18 +329,15 @@ async function ensurePdfLayout() {
   }
   const gap = 16;
   const entries = sizes.map((size, index) => {
-    const base = viewport.width / size.width;
-    const fit = autoLayout && autoFit(autoLayout, index, size, viewport, base);
-    const scale = fit ? fit.scale : base * current.zoom;
-    return { scale, left: fit?.left || 0, width: size.width * scale, height: Math.max(1, size.height * scale) + gap, top: 0 };
+    const scale = viewport.width / size.width * current.zoom;
+    return { scale, width: size.width * scale, height: Math.max(1, size.height * scale) + gap, top: 0 };
   });
   let top = 0;
   for (const entry of entries) {
     entry.top = top;
     top += entry.height;
   }
-  const left = Math.max(...entries.map(entry => entry.left));
-  current._layout = { viewport, entries, total: top, left };
+  current._layout = { viewport, entries, total: top };
   return current._layout;
 }
 
@@ -335,10 +347,7 @@ function buildPdfWrappers() {
     const wrap = document.createElement("div");
     wrap.className = "pdf-page";
     wrap.style.height = entry.height + "px";
-    // Shifts pages so their text lines up at one horizontal scroll position.
-    const shift = layout.left - entry.left;
-    wrap.style.paddingInlineStart = shift + "px";
-    wrap.style.width = shift + entry.width + "px";
+    wrap.style.width = entry.width + "px";
     wrap.dataset.page = String(index);
     return wrap;
   });
@@ -419,7 +428,7 @@ function scrollPdfToPage(page) {
   chapter.scrollTo({ top: target, behavior: "smooth" });
 }
 
-async function showPdfVertical(anchor) {
+async function showPdfVertical(anchor, focus) {
   const resolved = anchor || (current._layout ? pdfScrollAnchor() : {
     page: Number.isInteger(current.location?.page) ? current.location.page : current.page || 0,
     fraction: Number.isFinite(current.location?.fraction) ? current.location.fraction : 0
@@ -430,9 +439,10 @@ async function showPdfVertical(anchor) {
   const target = entry.top + entry.height * Math.max(0, Math.min(1, resolved.fraction));
   const maxScroll = Math.max(0, layout.total - chapter.clientHeight);
   chapter.scrollTop = Math.max(0, Math.min(target, maxScroll));
-  if (current.autoZoom) chapter.scrollLeft = layout.left;
-  current.effectiveZoom = 0;
+  applyPdfCentre();
+  if (focus) applyPdfFocus(focus);
   await renderPdfWindow();
+  current.page = null; // Refreshes the counter even if the page is unchanged.
   updatePdfScrollPage();
   reader.toggleAttribute("data-pdf-zoomed", false);
   savePosition();
@@ -506,13 +516,12 @@ async function openBook(record, book) {
   const index = !pdf && location?.section >= 0 && location.section < book.chapters.length ? location.section : 0;
   current = pdf
     ? { id: record.id, pdf: book, zoom: Math.min(3, Math.max(1, location?.zoom || 1)), location,
-        page: location?.page || 0, vertical: pdfVertical, autoZoom: pdfAutoZoom,
-        effectiveZoom: 1, _layout: null, _wraps: null, _canvases: [], _pending: new Map() }
+        page: location?.page || 0, vertical: pdfVertical,
+        centre: location?.centre ?? .5, _layout: null, _wraps: null, _canvases: [], _pending: new Map() }
     : { id: record.id, epub: book, index, location };
   reader.dataset.format = pdf ? "pdf" : "epub";
   reader.toggleAttribute("data-pdf-zoomed", false);
   reader.toggleAttribute("data-pdf-vertical", pdf && pdfVertical);
-  pdfAutoZoomButton.hidden = !pdf;
   pdfVerticalButton.hidden = !pdf;
   updatePdfToggles();
   flow.hidden = pdf;
@@ -671,12 +680,36 @@ function turnPage(direction) {
   });
 }
 
-const pdfTouches = new Map();
 let pinch;
-const touchDistance = () => {
-  const [a, b] = pdfTouches.values();
-  return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
-};
+const touchSpan = ([a, b]) => ({
+  x: (a.clientX + b.clientX) / 2,
+  y: (a.clientY + b.clientY) / 2,
+  distance: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)
+});
+chapter.addEventListener("touchstart", event => {
+  if (!current?.pdf || event.touches.length < 2) return;
+  if (event.cancelable) event.preventDefault();
+  if (event.touches.length > 2) {
+    pinch = null;
+    return;
+  }
+  const span = touchSpan(event.touches);
+  pinch = busy || !span.distance ? null
+    : { start: span, end: span, zoom: current.zoom, focus: pdfFocus(span.x, span.y) };
+}, { passive: false });
+chapter.addEventListener("touchmove", event => {
+  if (!pinch || event.touches.length !== 2) return;
+  if (event.cancelable) event.preventDefault();
+  pinch.end = touchSpan(event.touches);
+}, { passive: false });
+chapter.addEventListener("touchend", () => {
+  if (!pinch) return;
+  const { start, end, zoom, focus } = pinch;
+  pinch = null;
+  const ratio = end.distance / start.distance;
+  if (Math.abs(ratio - 1) > .03) setPdfZoom(zoom * ratio, focus && { ...focus, x: end.x, y: end.y });
+});
+chapter.addEventListener("touchcancel", () => { pinch = null; });
 let contact;
 let lastTap = null;
 let suppressClick = false;
@@ -688,15 +721,6 @@ chapter.addEventListener("pointerdown", event => {
       : null;
     return;
   }
-  if (current?.pdf && event.pointerType === "touch") {
-    pdfTouches.set(event.pointerId, event);
-    if (pdfTouches.size === 2) {
-      if (!current.autoZoom) pinch = { start: touchDistance(), zoom: current.zoom };
-      contact = null;
-      suppressClick = true;
-    }
-    if (pinch || pdfTouches.size >= 2) return;
-  }
   suppressClick = false;
   contact = event.isPrimary && event.button === 0 && !readerControls.open
     ? { id: event.pointerId, x: event.clientX, y: event.clientY, time: performance.now() }
@@ -704,9 +728,7 @@ chapter.addEventListener("pointerdown", event => {
 });
 chapter.addEventListener("pointermove", event => {
   if (current?.pdf && current.vertical) return;
-  if (pdfTouches.has(event.pointerId)) pdfTouches.set(event.pointerId, event);
-  if (pinch) return;
-  if (contact?.id !== event.pointerId || !current?.pdf || (current.effectiveZoom ?? current.zoom) <= 1) return;
+  if (contact?.id !== event.pointerId || !current?.pdf || current.zoom <= 1) return;
   const dx = event.clientX - contact.x;
   const dy = event.clientY - contact.y;
   if (!contact.pan && Math.hypot(dx, dy) >= 8) {
@@ -717,25 +739,12 @@ chapter.addEventListener("pointermove", event => {
   if (contact.pan) chapter.scrollTo(contact.pan.left - dx, contact.pan.top - dy);
 });
 chapter.addEventListener("pointercancel", event => {
-  pdfTouches.delete(event.pointerId);
-  pinch = null;
   contact = null;
 });
 chapter.addEventListener("contextmenu", event => {
-  if (current?.pdf && !current.vertical && (current.effectiveZoom ?? current.zoom) > 1) event.preventDefault();
+  if (current?.pdf && !current.vertical && current.zoom > 1) event.preventDefault();
 });
 chapter.addEventListener("pointerup", event => {
-  if (pdfTouches.has(event.pointerId)) {
-    const zoom = pinch && pdfTouches.size === 2 && pinch.start > 0
-      ? pinch.zoom * touchDistance() / pinch.start
-      : null;
-    pdfTouches.delete(event.pointerId);
-    if (pinch) {
-      if (pdfTouches.size === 0) pinch = null;
-      if (zoom) setPdfZoom(zoom);
-      return;
-    }
-  }
   if (contact?.id !== event.pointerId) return;
   const { x, y, time, pan } = contact;
   contact = null;
@@ -758,7 +767,7 @@ chapter.addEventListener("pointerup", event => {
   }
   if (Math.abs(dx) >= 42 && Math.abs(dx) > Math.abs(dy) * 1.4) {
     suppressClick = true;
-    if (!current?.pdf || (current.effectiveZoom ?? current.zoom) <= 1) turnPage(dx < 0 ? 1 : -1);
+    if (!current?.pdf || current.zoom <= 1) turnPage(dx < 0 ? 1 : -1);
   } else if (down < .18 && dy >= 48 && dy > Math.abs(dx) * 1.4) {
     suppressClick = true;
     openReaderControls();
@@ -775,7 +784,7 @@ chapter.addEventListener("click", event => {
 }, true);
 
 function pdfZoomed() {
-  return Boolean(current?.pdf && (current.autoZoom || current.zoom > 1));
+  return Boolean(current?.pdf && current.zoom > 1);
 }
 
 function handleTap(x, y, bounds) {
@@ -786,7 +795,7 @@ function handleTap(x, y, bounds) {
       Math.hypot(x - lastTap.x, y - lastTap.y) < 64) {
       suppressClick = true;
       lastTap = null;
-      resetPdfZoom();
+      setPdfZoom(1);
       return;
     }
     lastTap = pdfZoomed() ? { time: now, x, y } : null;
@@ -798,28 +807,6 @@ function handleTap(x, y, bounds) {
   else if (across > .78) turnPage(1);
 }
 
-function resetPdfZoom() {
-  return run(async () => {
-    if (!current?.pdf) return;
-    if (current.autoZoom) {
-      pdfAutoZoom = false;
-      storage.setItem("pdfAutoZoom", "0");
-      current.autoZoom = false;
-      current.autoLayout = undefined;
-      updatePdfToggles();
-    }
-    const anchor = current.vertical && current._layout ? pdfScrollAnchor() : null;
-    current.zoom = 1;
-    invalidatePdfLayout();
-    applyFont();
-    if (current.vertical) {
-      await showPdfVertical(anchor);
-    } else {
-      reader.toggleAttribute("data-pdf-zoomed", false);
-      await showPdfBookPage(current.page);
-    }
-  });
-}
 chapter.addEventListener("keydown", event => {
   if (event.key === "Enter" && event.target === chapter) {
     event.preventDefault();
@@ -870,16 +857,19 @@ new ResizeObserver(() => {
 let pdfScrollTick = 0;
 let pdfScrollSave = 0;
 chapter.addEventListener("scroll", () => {
-  if (!current?.pdf || !current.vertical) return;
-  cancelAnimationFrame(pdfScrollTick);
-  pdfScrollTick = requestAnimationFrame(() => {
-    if (!current?.pdf || !current.vertical || busy) return;
-    renderPdfWindow();
-    updatePdfScrollPage();
-  });
+  if (!current?.pdf) return;
+  trackPdfCentre();
+  if (current.vertical) {
+    cancelAnimationFrame(pdfScrollTick);
+    pdfScrollTick = requestAnimationFrame(() => {
+      if (!current?.pdf || !current.vertical || busy) return;
+      renderPdfWindow();
+      updatePdfScrollPage();
+    });
+  }
   clearTimeout(pdfScrollSave);
   pdfScrollSave = setTimeout(() => {
-    if (current?.pdf && current.vertical && !busy) savePosition();
+    if (current?.pdf && !busy) savePosition();
   }, 600);
 }, { passive: true });
 document.addEventListener("visibilitychange", () => {
@@ -891,16 +881,15 @@ function applyFont() {
   const smaller = get("smaller");
   const larger = get("larger");
   const zoom = current?.pdf ? current.zoom : null;
-  const auto = current?.pdf && current.autoZoom;
   smaller.textContent = zoom ? "−" : "A−";
   larger.textContent = zoom ? "+" : "A+";
   smaller.setAttribute("aria-label", zoom ? "Zoom out" : "Decrease font size");
   larger.setAttribute("aria-label", zoom ? "Zoom in" : "Increase font size");
-  smaller.disabled = auto || (zoom ? zoom <= 1 : fontSize <= 14);
-  larger.disabled = auto || (zoom ? zoom >= 3 : fontSize >= 32);
+  smaller.disabled = zoom ? zoom <= 1 : fontSize <= 14;
+  larger.disabled = zoom ? zoom >= 3 : fontSize >= 32;
 }
 
-function setPdfZoom(zoom) {
+function setPdfZoom(zoom, focus) {
   return run(async () => {
     if (!current?.pdf) return;
     const anchor = current.vertical && current._layout ? pdfScrollAnchor() : null;
@@ -908,10 +897,9 @@ function setPdfZoom(zoom) {
     invalidatePdfLayout();
     applyFont();
     if (current.vertical) {
-      await showPdfVertical(anchor);
+      await showPdfVertical(anchor, focus);
     } else {
-      reader.toggleAttribute("data-pdf-zoomed", current.zoom > 1);
-      await showPdfBookPage(current.page);
+      await showPdfBookPage(current.page, focus);
     }
   });
 }
@@ -930,22 +918,8 @@ get("smaller").onclick = () => resize(-1);
 get("larger").onclick = () => resize(1);
 
 function updatePdfToggles() {
-  pdfAutoZoomButton.setAttribute("aria-pressed", String(pdfAutoZoom));
   pdfVerticalButton.setAttribute("aria-pressed", String(pdfVertical));
 }
-pdfAutoZoomButton.onclick = () => run(async () => {
-  if (!current?.pdf) return;
-  const anchor = current.vertical && current._layout ? pdfScrollAnchor() : null;
-  pdfAutoZoom = !pdfAutoZoom;
-  storage.setItem("pdfAutoZoom", pdfAutoZoom ? "1" : "0");
-  current.autoZoom = pdfAutoZoom;
-  if (!pdfAutoZoom) current.autoLayout = undefined;
-  invalidatePdfLayout();
-  updatePdfToggles();
-  applyFont();
-  if (current.vertical) await showPdfVertical(anchor);
-  else await showPdfBookPage(current.page);
-});
 pdfVerticalButton.onclick = () => run(async () => {
   if (!current?.pdf) return;
   const anchor = current.vertical && current._layout ? pdfScrollAnchor() : null;

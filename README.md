@@ -40,6 +40,6 @@ The ZIP reader is fflate 0.8.2, vendored with its license in `vendor/`.
 
 ## PDF support
 
-PDFs retain their original page layout. Use the reading controls to zoom or jump to a page. Each document remembers its page and zoom separately. Turn on **Auto zoom** in the reading controls to fit the text of each PDF, without its margins, to the screen width, or **Vertical scroll** to read the whole document as one continuously scrolling column instead of turning one page at a time. Both are off by default. Files up to 100 MB can be opened locally, including offline after the app has cached its resources.
+PDFs retain their original page layout. Use the reading controls to zoom or jump to a page. Each document remembers its page, zoom, and sideways position separately. Turn on vertical scroll (the ↕ button) to read the whole document as one continuously scrolling column instead of turning one page at a time. It is off by default. Pinch to zoom in either mode. Files up to 100 MB can be opened locally, including offline after the app has cached its resources.
 
 PDF rendering uses PDF.js 6.5.438, vendored with its licenses in `vendor/pdfjs/`.
