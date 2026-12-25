@@ -31,8 +31,9 @@ export async function readPdf(file) {
       return sizes[index] = { width: viewport.width, height: viewport.height };
     }
 
-    async function renderAt(index, scale, density = devicePixelRatio) {
+    async function renderAt(index, scale, { density = devicePixelRatio, signal } = {}) {
       const page = await pdf.getPage(index + 1);
+      signal?.throwIfAborted();
       const viewport = page.getViewport({ scale });
       const pixelScale = Math.min(density, maxCanvasSide / Math.max(viewport.width, viewport.height));
       const canvas = document.createElement("canvas");
@@ -42,23 +43,27 @@ export async function readPdf(file) {
       canvas.style.height = viewport.height + "px";
       canvas.setAttribute("role", "img");
       canvas.setAttribute("aria-label", `PDF page ${index + 1} of ${pdf.numPages}`);
+      const task = page.render({
+        canvas,
+        viewport,
+        transform: [pixelScale, 0, 0, pixelScale, 0, 0],
+        background: "#ffffff",
+        annotationMode: AnnotationMode.DISABLE
+      });
+      const cancel = () => task.cancel();
+      signal?.addEventListener("abort", cancel);
       try {
-        await page.render({
-          canvas,
-          viewport,
-          transform: [pixelScale, 0, 0, pixelScale, 0, 0],
-          background: "#ffffff",
-          annotationMode: AnnotationMode.DISABLE
-        }).promise;
+        await task.promise;
         return canvas;
       } finally {
+        signal?.removeEventListener("abort", cancel);
         page.cleanup();
       }
     }
 
     async function cover() {
       const size = await pageSize(0);
-      const thumbnail = await renderAt(0, Math.min(160 / size.width, 240 / size.height), 1);
+      const thumbnail = await renderAt(0, Math.min(160 / size.width, 240 / size.height), { density: 1 });
       return new Promise(resolve => thumbnail.toBlob(resolve, "image/webp", .85));
     }
 

@@ -159,7 +159,9 @@ body:has(#reader:not([hidden])) > header { visibility: hidden; }
 }
 #reader[data-format="pdf"] #chapter {
   padding-inline: max(.5rem, env(safe-area-inset-left)) max(.5rem, env(safe-area-inset-right));
+  position: relative;
   overflow: auto;
+  overflow-anchor: none;
   min-width: 0;
   scrollbar-width: none;
   touch-action: none;
@@ -167,7 +169,8 @@ body:has(#reader:not([hidden])) > header { visibility: hidden; }
 }
 #reader[data-pdf-zoomed] #chapter { cursor: grab; }
 #reader[data-pdf-zoomed] #chapter:active { cursor: grabbing; }
-#pdf-sheet { width: max-content; min-width: 100%; min-height: 100%; display: grid; place-items: center; }
+.pdf-scroll-keeper { position: absolute; top: 0; left: 0; visibility: hidden; pointer-events: none; }
+#pdf-sheet { transform-origin: 0 0; width: max-content; min-width: 100%; min-height: 100%; display: grid; place-items: center; }
 #pdf-sheet canvas { display: block; }
 #reader[data-format="pdf"][data-pdf-vertical] #chapter {
   touch-action: pan-x pan-y;

@@ -31,6 +31,8 @@ let fontSize = Number(storage.getItem("fontSize")) || 19;
 let pdfVertical = storage.getItem("pdfVertical") === "1";
 let busy = false;
 let resizedWhileBusy = false;
+let pinch = null;
+let pdfMotion = null;
 
 function status(message = "") {
   get("status").textContent = message;
@@ -262,7 +264,7 @@ function pdfViewport() {
 function pdfPageElement(y) {
   if (!current.vertical) return pdfSheet.firstElementChild;
   if (y === undefined) return current._layout && current._wraps?.[pdfPageAtScroll()];
-  return current._wraps?.find(wrap => wrap.getBoundingClientRect().bottom > y);
+  return current._wraps?.find(wrap => wrap.getBoundingClientRect().bottom > y) || current._wraps?.at(-1);
 }
 
 const landscape = matchMedia("(orientation: landscape)");
@@ -285,6 +287,7 @@ function followPdfOrientation() {
 // `centre` is the point across the page, from 0 to 1, in the middle of the screen. It is
 // kept when turning pages and saved with the zoom.
 function trackPdfCentre() {
+  if (pinch || pdfMotion) return; // The page is not where it will end up.
   if (pdfOrientation() !== current.orientation) return; // Rotated, but not laid out again yet.
   const page = pdfPageElement()?.getBoundingClientRect();
   if (!page?.width) return;
@@ -309,30 +312,66 @@ function pdfFocus(x, y) {
 }
 
 function applyPdfFocus({ index, x, y, across, down }) {
-  const page = (current.vertical ? current._wraps[index] : pdfSheet.firstElementChild).getBoundingClientRect();
+  const page = pdfZoomRect(index);
   chapter.scrollLeft += page.left + across * page.width - x;
   chapter.scrollTop += page.top + down * page.height - y;
 }
 
 function invalidatePdfLayout() {
   if (!current) return;
+  stopPdfRenders();
   current._layout = null;
   current._wraps = null;
   current._canvases = [];
-  current._pending = new Map();
 }
 
-async function showPdfBookPage(index, focus) {
+function stopPdfRenders() {
+  for (const { abort } of current?._pending?.values() || []) abort.abort();
+  current?._pending?.clear();
+}
+
+// Draws a page at a scale. A page already on screen keeps its element and its old
+// picture until the new one is ready, so it sharpens without going blank.
+function drawPdfPage(index, scale, existing, place) {
+  const book = current;
+  const pending = book._pending.get(index);
+  if (pending?.scale === scale) return pending.promise;
+  pending?.abort.abort();
+  const abort = new AbortController();
+  const entry = { scale, abort };
+  entry.promise = book.pdf.renderAt(index, scale, { signal: abort.signal }).then(canvas => {
+    if (abort.signal.aborted) return;
+    if (existing) {
+      existing.width = canvas.width;
+      existing.height = canvas.height;
+      existing.getContext("2d").drawImage(canvas, 0, 0);
+      existing.drawnScale = scale;
+      canvas.width = 0;
+    } else {
+      canvas.drawnScale = scale;
+      place(canvas);
+    }
+  }).catch(() => {}).finally(() => {
+    if (book._pending.get(index) === entry) book._pending.delete(index);
+  });
+  book._pending.set(index, entry);
+  return entry.promise;
+}
+
+async function showPdfBookPage(index) {
   const page = Math.max(0, Math.min(index, current.pdf.pages - 1));
   const viewport = pdfViewport();
   const size = await current.pdf.pageSize(page);
   const base = Math.min(viewport.width / size.width, viewport.height / size.height);
   current._viewport = viewport;
+  stopPdfRenders();
   const canvas = await current.pdf.renderAt(page, base * current.zoom);
+  stopPdfMotion();
+  canvas.drawnScale = base * current.zoom;
+  current._book = { size, base };
   pdfSheet.replaceChildren(canvas);
   chapter.scrollTop = 0;
   applyPdfCentre();
-  if (focus) applyPdfFocus(focus);
   current.page = page;
   pdfPage.value = String(page + 1);
   reader.toggleAttribute("data-pdf-zoomed", current.zoom > 1);
@@ -347,18 +386,20 @@ async function ensurePdfLayout() {
   for (let index = 0; index < current.pdf.pages; index++) {
     sizes.push(await current.pdf.pageSize(index));
   }
-  const gap = 16;
-  const entries = sizes.map((size, index) => {
-    const scale = viewport.width / size.width * current.zoom;
-    return { scale, width: size.width * scale, height: Math.max(1, size.height * scale) + gap, top: 0 };
-  });
-  let top = 0;
-  for (const entry of entries) {
-    entry.top = top;
-    top += entry.height;
-  }
-  current._layout = { viewport, entries, total: top };
+  current._layout = pdfColumn(viewport, sizes, current.zoom);
   return current._layout;
+}
+
+// Everything, gaps included, grows in proportion to the zoom, as it does under a pinch.
+function pdfColumn(viewport, sizes, zoom) {
+  let top = 0;
+  const entries = sizes.map(size => {
+    const scale = viewport.width / size.width * zoom;
+    const entry = { scale, width: size.width * scale, height: Math.max(1, size.height * scale) + 16 * zoom, top };
+    top += entry.height;
+    return entry;
+  });
+  return { viewport, sizes, entries, total: top };
 }
 
 function buildPdfWrappers() {
@@ -372,7 +413,6 @@ function buildPdfWrappers() {
     return wrap;
   });
   current._canvases = layout.entries.map(() => null);
-  current._pending = new Map();
   pdfSheet.replaceChildren(...current._wraps);
 }
 
@@ -409,28 +449,29 @@ function pdfVisibleRange() {
 
 async function renderPdfWindow() {
   const layout = current._layout;
-  if (!layout || !current._wraps) return;
+  if (!layout || !current._wraps || pinch) return;
   const visible = new Set(pdfVisibleRange());
   for (let index = 0; index < layout.entries.length; index++) {
-    if (!visible.has(index) && current._canvases[index]) {
+    if (visible.has(index)) continue;
+    current._pending.get(index)?.abort.abort();
+    current._pending.delete(index);
+    if (current._canvases[index]) {
       current._wraps[index].replaceChildren();
       current._canvases[index] = null;
     }
   }
-  await Promise.all([...visible].map(async index => {
-    const entry = layout.entries[index];
-    const wrap = current._wraps[index];
-    if (!wrap || current._canvases[index] || current._pending.has(index)) return;
-    const promise = current.pdf.renderAt(index, entry.scale).then(canvas => {
-      current._pending.delete(index);
-      if (current._layout !== layout || current._wraps[index] !== wrap) return;
-      current._canvases[index] = canvas;
-      wrap.replaceChildren(canvas);
-    }).catch(() => {
-      current._pending.delete(index);
+  const { _wraps: wraps, _canvases: canvases } = current;
+  // Pages on screen first, then their neighbours.
+  const near = index => Math.abs(layout.entries[index].top + layout.entries[index].height / 2 -
+    chapter.scrollTop - chapter.clientHeight / 2);
+  await Promise.all([...visible].sort((a, b) => near(a) - near(b)).map(index => {
+    const { scale } = layout.entries[index];
+    const existing = canvases[index];
+    if (existing?.drawnScale === scale) return;
+    return drawPdfPage(index, scale, existing, canvas => {
+      canvases[index] = canvas;
+      wraps[index].replaceChildren(canvas);
     });
-    current._pending.set(index, promise);
-    await promise;
   }));
 }
 
@@ -448,19 +489,19 @@ function scrollPdfToPage(page) {
   chapter.scrollTo({ top: target, behavior: "smooth" });
 }
 
-async function showPdfVertical(anchor, focus) {
+async function showPdfVertical(anchor) {
   const resolved = anchor || (current._layout ? pdfScrollAnchor() : {
     page: Number.isInteger(current.location?.page) ? current.location.page : current.page || 0,
     fraction: Number.isFinite(current.location?.fraction) ? current.location.fraction : 0
   });
   const layout = await ensurePdfLayout();
+  stopPdfMotion();
   if (!current._wraps || current._wraps.length !== layout.entries.length) buildPdfWrappers();
   const entry = layout.entries[Math.max(0, Math.min(resolved.page, layout.entries.length - 1))];
   const target = entry.top + entry.height * Math.max(0, Math.min(1, resolved.fraction));
   const maxScroll = Math.max(0, layout.total - chapter.clientHeight);
   chapter.scrollTop = Math.max(0, Math.min(target, maxScroll));
   applyPdfCentre();
-  if (focus) applyPdfFocus(focus);
   await renderPdfWindow();
   current.page = null; // Refreshes the counter even if the page is unchanged.
   updatePdfScrollPage();
@@ -707,7 +748,6 @@ function turnPage(direction) {
   });
 }
 
-let pinch;
 const touchSpan = ([a, b]) => ({
   x: (a.clientX + b.clientX) / 2,
   y: (a.clientY + b.clientY) / 2,
@@ -717,26 +757,137 @@ chapter.addEventListener("touchstart", event => {
   if (!current?.pdf || event.touches.length < 2) return;
   if (event.cancelable) event.preventDefault();
   if (event.touches.length > 2) {
-    pinch = null;
+    endPinch();
     return;
   }
   const span = touchSpan(event.touches);
-  pinch = busy || !span.distance ? null
-    : { start: span, end: span, zoom: current.zoom, focus: pdfFocus(span.x, span.y) };
+  if (busy || pinch || !span.distance) return;
+  stopPdfMotion();
+  const focus = pdfFocus(span.x, span.y);
+  if (!focus) return;
+  stopPdfRenders(); // Leaves the whole frame budget to the gesture.
+  const sheet = pdfSheet.getBoundingClientRect();
+  pinch = { start: span, end: span, zoom: current.zoom, ratio: 1, focus,
+    sheet: { left: sheet.left, top: sheet.top }, scroll: { left: chapter.scrollLeft, top: chapter.scrollTop } };
+  keepPdfScrollRange();
+  pdfSheet.style.willChange = "transform";
 }, { passive: false });
 chapter.addEventListener("touchmove", event => {
   if (!pinch || event.touches.length !== 2) return;
   if (event.cancelable) event.preventDefault();
   pinch.end = touchSpan(event.touches);
+  pinch.frame ??= requestAnimationFrame(drawPinch);
 }, { passive: false });
-chapter.addEventListener("touchend", () => {
+chapter.addEventListener("touchend", endPinch);
+chapter.addEventListener("touchcancel", endPinch);
+
+function drawPinch() {
   if (!pinch) return;
-  const { start, end, zoom, focus } = pinch;
+  pinch.frame = null;
+  const { start, end, zoom, sheet, scroll } = pinch;
+  const ratio = Math.min(3 / zoom, Math.max(1 / zoom, end.distance / start.distance));
+  pinch.ratio = ratio;
+  // Keeps the point first pinched under the fingers, even if the browser scrolls meanwhile.
+  const x = end.x - sheet.left - ratio * (start.x - sheet.left) + chapter.scrollLeft - scroll.left;
+  const y = end.y - sheet.top - ratio * (start.y - sheet.top) + chapter.scrollTop - scroll.top;
+  pdfSheet.style.transform = `translate(${x}px, ${y}px) scale(${ratio})`;
+}
+
+function endPinch() {
+  if (!pinch) return;
+  cancelAnimationFrame(pinch.frame);
+  if (!current?.pdf || busy) {
+    pinch = null;
+    stopPdfMotion();
+    return;
+  }
+  drawPinch();
+  const { zoom, ratio, focus, end } = pinch;
+  const before = pdfZoomRect(focus.index);
   pinch = null;
-  const ratio = end.distance / start.distance;
-  if (Math.abs(ratio - 1) > .03) setPdfZoom(zoom * ratio, focus && { ...focus, x: end.x, y: end.y });
-});
-chapter.addEventListener("touchcancel", () => { pinch = null; });
+  commitPdfZoom(zoom * ratio, { ...focus, x: end.x, y: end.y }, before);
+}
+
+// Holds the scrollable area at its present size, so that shrinking the page for a moment
+// does not make the browser scroll.
+const scrollKeeper = document.createElement("div");
+scrollKeeper.className = "pdf-scroll-keeper";
+function keepPdfScrollRange() {
+  scrollKeeper.remove();
+  scrollKeeper.style.width = chapter.scrollWidth + "px";
+  scrollKeeper.style.height = chapter.scrollHeight + "px";
+  chapter.append(scrollKeeper);
+}
+
+function stopPdfMotion() {
+  pdfMotion?.cancel();
+  pdfMotion = null;
+  scrollKeeper.remove();
+  pdfSheet.style.transform = pdfSheet.style.willChange = "";
+}
+
+function pdfZoomRect(index) {
+  return (current.vertical ? current._wraps[index] : pdfSheet.firstElementChild).getBoundingClientRect();
+}
+
+// Lays the page out at a new zoom at once, reusing its picture, then glides from where it
+// was on screen to where it belongs and redraws it sharply.
+function commitPdfZoom(zoom, focus, before) {
+  stopPdfMotion();
+  current.zoom = Math.min(3, Math.max(1, zoom));
+  if (current.vertical) {
+    const layout = current._layout = pdfColumn(current._layout.viewport, current._layout.sizes, current.zoom);
+    layout.entries.forEach((entry, index) => {
+      const wrap = current._wraps[index];
+      wrap.style.width = entry.width + "px";
+      wrap.style.height = entry.height + "px";
+      const canvas = current._canvases[index];
+      if (!canvas) return;
+      canvas.style.width = entry.width + "px";
+      canvas.style.height = layout.sizes[index].height * entry.scale + "px";
+    });
+  } else {
+    const { size, base } = current._book;
+    const canvas = pdfSheet.firstElementChild;
+    canvas.style.width = size.width * base * current.zoom + "px";
+    canvas.style.height = size.height * base * current.zoom + "px";
+    reader.toggleAttribute("data-pdf-zoomed", current.zoom > 1);
+  }
+  applyPdfFocus(focus);
+  if (current.vertical) updatePdfScrollPage();
+  applyFont();
+  savePosition();
+
+  const after = pdfZoomRect(focus.index);
+  const sheet = pdfSheet.getBoundingClientRect();
+  const ratio = before.width / after.width;
+  const x = before.left - ratio * after.left - sheet.left * (1 - ratio);
+  const y = before.top - ratio * after.top - sheet.top * (1 - ratio);
+  if ((Math.abs(ratio - 1) > .001 || Math.hypot(x, y) > 1) &&
+    !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    keepPdfScrollRange();
+    const motion = pdfMotion = pdfSheet.animate(
+      [{ transform: `translate(${x}px, ${y}px) scale(${ratio})` }, { transform: "none" }],
+      { duration: 180, easing: "ease-out" });
+    motion.onfinish = () => {
+      if (pdfMotion !== motion) return;
+      stopPdfMotion();
+      redrawPdf();
+    };
+  } else redrawPdf();
+}
+
+function redrawPdf() {
+  if (!current?.pdf || busy || pinch) return;
+  if (current.vertical) {
+    renderPdfWindow();
+    return;
+  }
+  const canvas = pdfSheet.firstElementChild;
+  const scale = current._book.base * current.zoom;
+  if (canvas.drawnScale !== scale) drawPdfPage(current.page, scale, canvas);
+}
+
 let contact;
 let lastTap = null;
 let suppressClick = false;
@@ -822,7 +973,7 @@ function handleTap(x, y, bounds) {
       Math.hypot(x - lastTap.x, y - lastTap.y) < 64) {
       suppressClick = true;
       lastTap = null;
-      setPdfZoom(1);
+      setPdfZoom(1, x, y);
       return;
     }
     lastTap = pdfZoomed() ? { time: now, x, y } : null;
@@ -932,19 +1083,20 @@ function applyFont() {
   larger.disabled = zoom ? zoom >= 3 : fontSize >= 32;
 }
 
-function setPdfZoom(zoom, focus) {
-  return run(async () => {
-    if (!current?.pdf) return;
-    const anchor = current.vertical && current._layout ? pdfScrollAnchor() : null;
-    current.zoom = Math.min(3, Math.max(1, zoom));
-    invalidatePdfLayout();
-    applyFont();
-    if (current.vertical) {
-      await showPdfVertical(anchor, focus);
-    } else {
-      await showPdfBookPage(current.page, focus);
-    }
-  });
+function setPdfZoom(zoom, x, y) {
+  if (busy || pinch || !current?.pdf) return;
+  const view = chapter.getBoundingClientRect();
+  x ??= view.left + view.width / 2;
+  y ??= view.top + view.height / 2;
+  // Measured mid-glide if need be, so repeated taps on + flow into each other.
+  const index = current.vertical ? current._wraps.findIndex(wrap => wrap.getBoundingClientRect().bottom > y) : undefined;
+  if (index === -1) return;
+  const before = pdfZoomRect(index);
+  stopPdfMotion();
+  stopPdfRenders();
+  const page = pdfZoomRect(index);
+  commitPdfZoom(zoom, { index, x, y,
+    across: (x - page.left) / page.width, down: (y - page.top) / page.height }, before);
 }
 
 function resize(amount) {
