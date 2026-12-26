@@ -18,7 +18,7 @@ Open `http://127.0.0.1:8765/` in a browser. For an Android phone connected throu
 
 ## Publish
 
-Run `./publish.sh "What changed"`. It stamps the current time into `build.js` and the cache name in `sw.js`, then pushes this directory to GitHub Pages. The library shows that time at the bottom, so you can tell which version is running. An installed app downloads a new version in the background when opened online and shows it the next time it is opened.
+Run `./publish.sh "What changed"`. It stamps the current time into `build.js` and the cache name in `sw.js`, then pushes this directory to GitHub Pages. The library shows that time at the bottom, so you can tell which version is running. An installed app checks for a new version whenever it is opened or returned to, and downloads it in the background. It switches by itself while the library is showing; while a book is open, it waits until you go back to the library or restart the app.
 
 ## Install on Android
 

@@ -646,10 +646,40 @@ async function run(operation) {
       resizedWhileBusy = false;
       if (current?.pdf) relayoutPdf();
     }
+    applyUpdate();
   }
 }
 
+// A new version downloads in the background and waits. It takes over when the app is next
+// started, or here, by reloading the library when that interrupts nothing.
+let registration;
+let choosingFile = false;
+let applyingUpdate = false;
+function applyUpdate() {
+  if (!registration?.waiting || applyingUpdate || current || busy || choosingFile || document.hidden ||
+    search.value || get("status").textContent) return;
+  applyingUpdate = true;
+  navigator.serviceWorker.addEventListener("controllerchange", () => location.reload(), { once: true });
+  registration.waiting.postMessage("activate");
+}
+function checkForUpdate() {
+  if (document.hidden) return;
+  applyUpdate();
+  registration?.update().catch(() => {}); // Offline: try again next time.
+}
+navigator.serviceWorker?.ready.then(ready => {
+  registration = ready;
+  const follow = worker => worker?.addEventListener("statechange", applyUpdate);
+  follow(registration.installing);
+  registration.addEventListener("updatefound", () => follow(registration.installing));
+  checkForUpdate(); // Chrome's own check at launch can come many seconds later.
+});
+document.addEventListener("visibilitychange", checkForUpdate);
+get("file").addEventListener("click", () => { choosingFile = true; });
+get("file").addEventListener("cancel", () => { choosingFile = false; });
+
 get("file").onchange = event => {
+  choosingFile = false;
   const file = event.target.files[0];
   event.target.value = "";
   if (!file) return;

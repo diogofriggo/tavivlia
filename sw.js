@@ -1,5 +1,5 @@
 const cachePrefix = `vivlia:${self.registration.scope}:`;
-const cacheName = cachePrefix + "2026-12-25T12:45:54Z";
+const cacheName = cachePrefix + "2026-12-26T08:19:21Z";
 const assets = ["./", "index.html", "style.css", "start.js", "app.js", "build.js", "epub.js", "pdf.js",
   "manifest.webmanifest", "vendor/fflate.js", "icon-192.png", "icon-512.png"];
 
@@ -12,8 +12,11 @@ self.addEventListener("install", event => {
     for (let index = 0; index < files.length; index += 12) {
       await cache.addAll(files.slice(index, index + 12).map(asset => new Request(asset, { cache: "reload" })));
     }
-    await self.skipWaiting();
   })());
+});
+// The old version keeps its own files until the page is ready to switch.
+self.addEventListener("message", event => {
+  if (event.data === "activate") self.skipWaiting();
 });
 self.addEventListener("activate", event => {
   event.waitUntil((async () => {
